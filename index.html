@@ -108,7 +108,7 @@ function art(name){ if(!(name in IMG)){ IMG[name]=null; const i=new Image(); i.o
 let G=null,map=[],sel=null,mode='idle',reachM=null,origin=null,targets=[],busy=false,dirty=true,fx=[],hintOn=true,endArm=0,toggled=0;
 const SAVE='hushfall_v1',PROG='hushfall_prog';
 const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
-const pref=Object.assign({sound:false,sleep:0,diff:'cozy'},store.get('hushfall_pref')||{});
+const pref=Object.assign({sound:false,sleep:0,diff:'cozy',auto:false},store.get('hushfall_pref')||{});
 const savePref=()=>store.set('hushfall_pref',pref);
 function save(){ if(!G||G.over)return; store.set(SAVE,{ch:G.ch,turn:G.turn,units:G.units.map(u=>({id:u.id,t:u.t,s:u.s,x:u.x,y:u.y,hp:u.hp,done:u.done}))}); }
 const unitAt=(x,y)=>G.units.find(u=>u.hp>0&&u.x===x&&u.y===y);
@@ -132,7 +132,7 @@ function reach(u){ const cost=new Map(),prev=new Map(),q=[[u.x,u.y,0]]; cost.set
  return {cost,prev}; }
 function pathTo(r,x,y){ const p=[];let k=key(x,y);while(k){const [a,b]=k.split(',').map(Number);p.unshift([a,b]);k=r.prev.get(k)}return p; }
 function targetsFrom(u,x,y){ const [lo,hi]=U[u.t].rng; return G.units.filter(o=>o.hp>0&&o.s!==u.s&&(d=>d>=lo&&d<=hi)(Math.abs(o.x-x)+Math.abs(o.y-y))); }
-function calcDmg(a,d,aHp,dx,dy){ const ch=map[dy??d.y][dx??d.x]; const v=U[a.t].atk*MULT[a.t][d.t]*((aHp??a.hp)/100)*(1-.1*TERR[ch].def*(d.hp/100)); v*=pref.diff==='cozy'?(a.s==='p'?1.4:.55):1; return Math.max(1,Math.round(v)); }
+function calcDmg(a,d,aHp,dx,dy){ const ch=map[dy??d.y][dx??d.x]; let v=U[a.t].atk*MULT[a.t][d.t]*((aHp??a.hp)/100)*(1-.1*TERR[ch].def*(d.hp/100)); v*=pref.diff==='cozy'?(a.s==='p'?1.4:.55):1; return Math.max(1,Math.round(v)); }
 const inRange=(u,o)=>{const d=dist(u,o),[lo,hi]=U[u.t].rng;return d>=lo&&d<=hi};
 
 /* ---------- animation helpers ---------- */
@@ -147,8 +147,8 @@ async function strike(a,d){ const dmg=calcDmg(a,d); await lunge(a,d); d.hp=Math.
   if(a.hp<=0){ await tween(260,p=>{a.fade=p}); G.units=G.units.filter(u=>u!==a); } } }
 
 /* ---------- flow ---------- */
-function newGame(ch){ const c=CHAPTERS[ch-1]; map=c.map; G={ch,turn:1,side:'p',over:false,units:c.units.map((r,i)=>({id:i,s:r[0],t:r[1],x:r[2],y:r[3],hp:100,done:false}))}; resetSel(); }
-function resume(){ const s=store.get(SAVE); if(!s)return false; map=CHAPTERS[s.ch-1].map; G={ch:s.ch,turn:s.turn,side:'p',over:false,units:s.units}; resetSel(); return true; }
+function newGame(ch){ const c=CHAPTERS[ch-1]; map=c.map; busy=false;G={ch,turn:1,side:'p',over:false,units:c.units.map((r,i)=>({id:i,s:r[0],t:r[1],x:r[2],y:r[3],hp:100,done:false}))}; resetSel(); }
+function resume(){ const s=store.get(SAVE); if(!s)return false; map=CHAPTERS[s.ch-1].map; busy=false;G={ch:s.ch,turn:s.turn,side:'p',over:false,units:s.units}; resetSel(); return true; }
 function resetSel(){ sel=null;mode='idle';reachM=null;origin=null;targets=[];dirty=true; }
 function checkEnd(){ const p=G.units.some(u=>u.s==='p'&&u.hp>0),e=G.units.some(u=>u.s==='e'&&u.hp>0); if(!e)return 'win'; if(!p)return 'lose'; return null; }
 async function afterAction(u){ u.done=true; resetSel(); const r=checkEnd(); if(r){await finish(r);return} save(); ui(); }
@@ -165,13 +165,20 @@ async function aiAct(u){ const r=reach(u); let best=null;
  for(const [k] of r.cost){ const [x,y]=k.split(',').map(Number);
   for(const t of targetsFrom(u,x,y)){ const dmg=calcDmg(u,t); let counter=0; if(t.hp-dmg>0){ const d=Math.abs(t.x-x)+Math.abs(t.y-y),[lo,hi]=U[t.t].rng; if(d>=lo&&d<=hi) counter=calcDmg(t,u,t.hp-dmg,x,y); }
    const sc=dmg*(dmg>=t.hp?1.8:1)-counter*.7+TERR[map[y][x]].def*4; if(!best||sc>best.sc)best={sc,x,y,t}; } }
- if(!best){ const foes=G.units.filter(o=>o.s==='p'&&o.hp>0); if(!foes.length)return; let bx=u.x,by=u.y,bd=1e9; const near=o=>Math.abs(o.x-u.x)+Math.abs(o.y-u.y);
+ if(!best){ const foes=G.units.filter(o=>o.s!==u.s&&o.hp>0); if(!foes.length)return; let bx=u.x,by=u.y,bd=1e9; const near=o=>Math.abs(o.x-u.x)+Math.abs(o.y-u.y);
   const tgt=foes.sort((a,b)=>near(a)-near(b))[0];
   for(const [k] of r.cost){ const [x,y]=k.split(',').map(Number); const d=Math.abs(tgt.x-x)+Math.abs(tgt.y-y)-TERR[map[y][x]].def*.1; if(d<bd){bd=d;bx=x;by=y} }
   if(bx!==u.x||by!==u.y)await moveAnim(u,pathTo(r,bx,by)); return; }
  if(best.x!==u.x||best.y!==u.y)await moveAnim(u,pathTo(r,best.x,best.y));
  await strike(u,best.t); }
 
+let autoRun=false;
+async function autoPlay(){ if(autoRun||!pref.auto)return; autoRun=true;
+ try{ while(pref.auto&&G&&!G.over&&G.side==='p'&&!busy&&!$('#ov').classList.contains('on')){ resetSel(); busy=true; ui();
+   for(const u of G.units.filter(u=>u.s==='p')){ if(!G.units.includes(u)||u.done)continue; await aiAct(u); u.done=true; const r=checkEnd(); if(r){await finish(r);return} await wait(120); }
+   busy=false; save(); await endTurn(); await wait(200); } }
+ catch(e){ busy=false; $('#info').textContent='Auto-play stopped: '+e.message; }
+ finally{ autoRun=false; } }
 /* ---------- input ---------- */
 const cv=$('#cv'),ctx=cv.getContext('2d');let CS=40;
 function onTap(px,py){ if(!G||busy||G.side!=='p'||$('#ov').classList.contains('on'))return; const x=Math.floor(px/CS),y=Math.floor(py/CS); if(x<0||y<0||x>=COLS||y>=ROWS)return; const u=unitAt(x,y); hintOn=false;
@@ -232,7 +239,7 @@ window.addEventListener('resize',resize);
 /* ---------- overlays ---------- */
 const ov=$('#ov');
 function sheet(html,handlers,pos){ ov.style.background='';ov.className='on '+(pos||''); ov.innerHTML=`<div class="sheet">${html}</div>`; for(const k in handlers){const el=ov.querySelector('#'+k);if(el)el.onclick=handlers[k]} }
-function closeOv(){ ov.className='';ov.style.background='';ov.innerHTML='';dirty=true; }
+function closeOv(){ ov.className='';ov.style.background='';ov.innerHTML='';dirty=true; setTimeout(autoPlay,400); }
 function dialogue(lines,done){ let i=0; const step=()=>{ if(i>=lines.length){closeOv();done&&done();return} const [w,t]=lines[i++],s=SPK[w]||{n:w,c:'#aab'}; const pic=art('portrait_'+w);
   ov.className='on bottom'; ov.innerHTML=`<div class="sheet"><div class="who"><div class="pt" id="pt" style="background-color:${s.c}">${pic?'':s.n[0]}</div><h2 style="color:${s.c}">${s.n}</h2></div><div class="say">${t}</div><div class="hint">Tap to continue · ${i}/${lines.length}</div></div>`; if(pic)ov.querySelector('#pt').style.backgroundImage=`url(${pic.src})`; ov.onclick=step; };
  ov.onclick=null; step(); const orig=closeOv; }
@@ -245,10 +252,11 @@ function titleScreen(){ G=null;ov.onclick=null; $('#title').textContent='Hushfal
 let sleepT=null;
 function setSleep(){ clearTimeout(sleepT); if(pref.sleep)sleepT=setTimeout(()=>{ save(); const d=$('#dim'); d.className='full'; d.innerHTML='<div style="position:absolute;inset:0;display:grid;place-items:center;color:#6b7596;font-size:13px">Sleep well. Tap to wake.</div>'; },pref.sleep*60000); }
 $('#dim').addEventListener('click',()=>{ const d=$('#dim'); if(d.classList.contains('full')){d.className='full quick';requestAnimationFrame(()=>{d.className='';d.innerHTML='';setSleep()})} });
-function settings(back){ const draw=()=>{ sheet(`<h2>Settings</h2><button id="s1">Sound: ${pref.sound?'On (soft)':'Off'}</button><button id="s0">Difficulty: ${pref.diff==='cozy'?'Cozy (easy)':'Normal'}</button><button id="s2">Sleep timer: ${pref.sleep?pref.sleep+' min':'Off'}</button><button id="s3">Dim screen: ${$('#dim').classList.contains('part')?'On':'Off'}</button><button class="pri" id="s4">Back</button>`,{s0:()=>{pref.diff=pref.diff==='cozy'?'normal':'cozy';savePref();draw()},s1:()=>{pref.sound=!pref.sound;savePref();sfx('sel');draw()},s2:()=>{const o=[0,10,20,30];pref.sleep=o[(o.indexOf(pref.sleep)+1)%o.length];savePref();setSleep();draw()},s3:()=>{$('#dim').classList.toggle('part');draw()},s4:()=>back()}); }; draw(); }
+function settings(back){ const draw=()=>{ sheet(`<h2>Settings</h2><button id="s1">Sound: ${pref.sound?'On (soft)':'Off'}</button><button id="s0">Difficulty: ${pref.diff==='cozy'?'Cozy (easy)':'Normal'}</button><button id="s2">Sleep timer: ${pref.sleep?pref.sleep+' min':'Off'}</button><button id="s3">Dim screen: ${$('#dim').classList.contains('part')?'On':'Off'}</button><button id="s5">Auto-play (dev test): ${pref.auto?'On':'Off'}</button><button class="pri" id="s4">Back</button>`,{s0:()=>{pref.diff=pref.diff==='cozy'?'normal':'cozy';savePref();draw()},s1:()=>{pref.sound=!pref.sound;savePref();sfx('sel');draw()},s2:()=>{const o=[0,10,20,30];pref.sleep=o[(o.indexOf(pref.sleep)+1)%o.length];savePref();setSleep();draw()},s3:()=>{$('#dim').classList.toggle('part');draw()},s5:()=>{pref.auto=!pref.auto;savePref();draw()},s4:()=>back()}); }; draw(); }
 $('#menuBtn').onclick=()=>{ if(!G)return; if(busy)return; sheet(`<h2>Paused</h2><button class="pri" id="m1">Resume</button><button id="m2">Settings</button><button id="m3">Restart chapter</button><button id="m4">Title (progress is saved)</button>`,{m1:closeOv,m2:()=>settings(()=>$('#menuBtn').onclick()),m3:()=>startChapter(G.ch,true),m4:()=>{save();titleScreen()}}); };
 
 /* ---------- boot ---------- */
+window.addEventListener('unhandledrejection',e=>{ if(G&&!G.over){busy=false;G.side='p';G.units.forEach(u=>{u.rx=u.ry=undefined;u.flash=0});resetSel();ui();$('#info').textContent='Something hiccuped: '+(e.reason&&e.reason.message||e.reason)+'. You can keep playing.';} });
 requestAnimationFrame(render); resize(); setSleep(); titleScreen();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 ['tile_plains','tile_forest','tile_rock','tile_water','logo','title_bg'].forEach(art);
