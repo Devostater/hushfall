@@ -482,6 +482,6 @@ requestAnimationFrame(render); resize(); setSleep(); titleScreen();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 ['tile_plains','tile_forest','tile_rock','tile_water','tile_bridge','tile_ice','tile_ruins','tile_base','logo','title_bg'].forEach(art);
 ['duke','kevlar','felix','starrek','trix','neon','sera','oren'].forEach(n=>art('portrait_'+n));
-for(const t in U)for(const f of ['blue','coral'])art(`side_${t}_${f}`);
+for(const t in U)for(const f of ['blue','coral']){art(`unit_${t}_${f}`);art(`side_${t}_${f}`)}
 })();
 </script>
